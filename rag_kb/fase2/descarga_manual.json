@@ -1,0 +1,72 @@
+[
+  {
+    "archivo": "nbp_stability_2023.pdf",
+    "fuente": "Narodowy Bank Polski (NBP)",
+    "tema": "Corporate sector financial stability Poland 2023",
+    "url": "https://www.nbp.pl/en/systemfinansowy/stabilnosc.html",
+    "guardar_en": "C:\\Users\\TITAN\\OneDrive\\SCRIPTS\\PY\\Learning\\DMC_Diploma_AI_Engineer\\Project_Final\\code\\rag_kb\\fase2\\pdfs\\nbp_stability_2023.pdf"
+  },
+  {
+    "archivo": "nbp_stability_2022.pdf",
+    "fuente": "Narodowy Bank Polski (NBP)",
+    "tema": "Corporate sector financial stability Poland 2022",
+    "url": "https://www.nbp.pl/en/systemfinansowy/stabilnosc.html",
+    "guardar_en": "C:\\Users\\TITAN\\OneDrive\\SCRIPTS\\PY\\Learning\\DMC_Diploma_AI_Engineer\\Project_Final\\code\\rag_kb\\fase2\\pdfs\\nbp_stability_2022.pdf"
+  },
+  {
+    "archivo": "nbp_stability_2020.pdf",
+    "fuente": "Narodowy Bank Polski (NBP)",
+    "tema": "Corporate sector financial stability Poland 2020",
+    "url": "https://www.nbp.pl/en/systemfinansowy/stabilnosc.html",
+    "guardar_en": "C:\\Users\\TITAN\\OneDrive\\SCRIPTS\\PY\\Learning\\DMC_Diploma_AI_Engineer\\Project_Final\\code\\rag_kb\\fase2\\pdfs\\nbp_stability_2020.pdf"
+  },
+  {
+    "archivo": "nbp_stability_2018.pdf",
+    "fuente": "Narodowy Bank Polski (NBP)",
+    "tema": "Corporate sector financial stability Poland 2018",
+    "url": "https://www.nbp.pl/en/systemfinansowy/stabilnosc.html",
+    "guardar_en": "C:\\Users\\TITAN\\OneDrive\\SCRIPTS\\PY\\Learning\\DMC_Diploma_AI_Engineer\\Project_Final\\code\\rag_kb\\fase2\\pdfs\\nbp_stability_2018.pdf"
+  },
+  {
+    "archivo": "nbp_stability_2016.pdf",
+    "fuente": "Narodowy Bank Polski (NBP)",
+    "tema": "Corporate sector financial stability Poland 2016",
+    "url": "https://www.nbp.pl/en/systemfinansowy/stabilnosc.html",
+    "guardar_en": "C:\\Users\\TITAN\\OneDrive\\SCRIPTS\\PY\\Learning\\DMC_Diploma_AI_Engineer\\Project_Final\\code\\rag_kb\\fase2\\pdfs\\nbp_stability_2016.pdf"
+  },
+  {
+    "archivo": "bis_credit_risk_standards.pdf",
+    "fuente": "Bank for International Settlements (BIS)",
+    "tema": "Revisions to the standardised approach for credit risk — Basel Committee",
+    "url": "https://www.bis.org/publ/bcbs347.htm",
+    "guardar_en": "C:\\Users\\TITAN\\OneDrive\\SCRIPTS\\PY\\Learning\\DMC_Diploma_AI_Engineer\\Project_Final\\code\\rag_kb\\fase2\\pdfs\\bis_credit_risk_standards.pdf"
+  },
+  {
+    "archivo": "altman_zscores_2000.pdf",
+    "fuente": "Edward I. Altman, NYU Stern",
+    "tema": "Predicting Financial Distress of Companies: Revisiting the Z-Score and ZETA Models (2000)",
+    "url": "https://pages.stern.nyu.edu/~ealtman/Zscores.pdf",
+    "guardar_en": "C:\\Users\\TITAN\\OneDrive\\SCRIPTS\\PY\\Learning\\DMC_Diploma_AI_Engineer\\Project_Final\\code\\rag_kb\\fase2\\pdfs\\altman_zscores_2000.pdf"
+  },
+  {
+    "archivo": "altman_emerging_markets_2005.pdf",
+    "fuente": "Edward I. Altman, NYU Stern",
+    "tema": "An Emerging Market Credit Scoring System for Corporate Bonds — Altman",
+    "url": "https://pages.stern.nyu.edu/~ealtman/EmergingMarket.pdf",
+    "guardar_en": "C:\\Users\\TITAN\\OneDrive\\SCRIPTS\\PY\\Learning\\DMC_Diploma_AI_Engineer\\Project_Final\\code\\rag_kb\\fase2\\pdfs\\altman_emerging_markets_2005.pdf"
+  },
+  {
+    "archivo": "worldbank_corporate_distress.pdf",
+    "fuente": "World Bank",
+    "tema": "Corporate financial distress, restructuring and insolvency around the world",
+    "url": "https://www.worldbank.org/en/topic/financialsector",
+    "guardar_en": "C:\\Users\\TITAN\\OneDrive\\SCRIPTS\\PY\\Learning\\DMC_Diploma_AI_Engineer\\Project_Final\\code\\rag_kb\\fase2\\pdfs\\worldbank_corporate_distress.pdf"
+  },
+  {
+    "archivo": "eurostat_sme_finance.pdf",
+    "fuente": "Eurostat — European Commission",
+    "tema": "SME access to finance and financial ratios in Europe including Poland",
+    "url": "https://ec.europa.eu/eurostat/web/structural-business-statistics",
+    "guardar_en": "C:\\Users\\TITAN\\OneDrive\\SCRIPTS\\PY\\Learning\\DMC_Diploma_AI_Engineer\\Project_Final\\code\\rag_kb\\fase2\\pdfs\\eurostat_sme_finance.pdf"
+  }
+]

@@ -1,0 +1,666 @@
+================================================================================
+  GUÍA COMPLETA: CREDIT SCORING — POLISH COMPANIES BANKRUPTCY
+  Proyecto Final · DMC Diploma AI Engineer
+  VERSION 5.0 — Guía de replicación desde cero
+================================================================================
+
+DESCRIPCION GENERAL
+-------------------
+Sistema de scoring crediticio para predecir la probabilidad de quiebra de
+empresas polacas usando 53 ratios financieros. Combina Machine Learning,
+MLOps, explicabilidad con SHAP, un agente narrativo LLM (100% local) y un
+sistema RAG con 814 chunks de datos reales (dataset UCI, Altman, Basel, NBP
+y casos reales de SEC EDGAR).
+
+PARA QUIEN ES
+-------------
+  Asesores de crédito que consultan el perfil de riesgo de clientes en
+  lenguaje natural y reciben análisis enriquecidos con evidencia documental.
+
+QUE HACE LA APP
+---------------
+  El asesor escribe: "Dame el score del cliente 418"
+  La app devuelve:
+    - Score de probabilidad de quiebra (0-100%)
+    - Nivel de riesgo: BAJO / MEDIO / ALTO / MUY ALTO
+    - Gauge interactivo + gráfico SHAP
+    - Panel de Fortalezas y Debilidades (basado en SHAP)
+    - Recomendaciones financieras accionables
+    - Dictamen narrativo de Gemma enriquecido con RAG
+    - Fuentes citadas: benchmarks UCI, Altman, Basel, NBP, casos EDGAR
+
+TECNOLOGIAS
+-----------
+  ML:          XGBoost 3.2.0 + SMOTE + SHAP
+  MLOps:       MLflow 3.11.1 (tracking + registry + serving)
+  LLM local:   Ollama + Gemma4:e2b (sin envío a la nube)
+  RAG:         ChromaDB + all-MiniLM-L6-v2 (814 chunks, 3 fases)
+  Frontend:    Streamlit 1.51.0 (chat + historial + NLU)
+  Lenguaje:    Python 3.13+
+
+================================================================================
+SECCION 1 — ARQUITECTURA Y FLUJO GENERAL
+================================================================================
+
+DIAGRAMA DE ARQUITECTURA
+-------------------------
+
+  ┌─────────────────────────────────────────────────────────────────────────┐
+  │  FUENTE DE DATOS                                                         │
+  │  UCI ML Repository (id=365) — 43.405 empresas polacas 2000-2013         │
+  │  65 features originales → 53 tras feature selection                     │
+  └──────────────────────────────┬──────────────────────────────────────────┘
+                                 │
+  ┌──────────────────────────────▼──────────────────────────────────────────┐
+  │  PIPELINE ML (retrain.py + generate_clients_db.py)                      │
+  │                                                                          │
+  │  Feature selection (excluir year, A55, 10 duplicados)                   │
+  │  → Split 80/20 estratificado (seed=42)                                  │
+  │  → Imputer mediana (fit solo en train)                                  │
+  │  → Clip p1-p99 (calculado en train)                                     │
+  │  → SMOTE ratio=0.5 (solo en train)                                      │
+  │  → XGBoost v3-tuned (500 árboles, max_depth=6, lr=0.03)                │
+  │  → MLflow tracking + Model Registry (alias: production_v3_clean)        │
+  │  → clients.csv (8681 clientes CLI-XXXXX con 53 features)                │
+  └──────────────────────────────┬──────────────────────────────────────────┘
+                                 │
+  ┌──────────────────────────────▼──────────────────────────────────────────┐
+  │  BASE DE CONOCIMIENTO RAG (build_kb_phase*.py + index_kb.py)            │
+  │                                                                          │
+  │  Fase 1: 69 docs — benchmarks, perfiles, patrones (43.405 casos)        │
+  │  Fase 2: 37 docs — Altman 1968, Basel III, 24 PDFs NBP, 6 Excel NBP     │
+  │  Fase 3: 12 docs — 9 quiebras SEC EDGAR + análisis agregado             │
+  │  ChromaDB: 814 chunks, embedding all-MiniLM-L6-v2                       │
+  └──────────────────────────────┬──────────────────────────────────────────┘
+                                 │
+  ┌──────────────────────────────▼──────────────────────────────────────────┐
+  │  APP STREAMLIT (app.py)                                                  │
+  │                                                                          │
+  │  NLU multicapa → análisis del cliente                                   │
+  │  SHAP TreeExplainer → drivers, F/D                                      │
+  │  retrieve_context(query) → chunks RAG relevantes                        │
+  │  inject_rag(prompt, chunks) → system prompt enriquecido                 │
+  │  Gemma4 (Ollama) → dictamen narrativo con fuentes reales               │
+  └─────────────────────────────────────────────────────────────────────────┘
+
+FLUJO DE CARPETAS
+-----------------
+
+  code/
+  ├── config.py              ← ÚNICO archivo que necesitas modificar
+  ├── requirements.txt       ← versiones exactas de paquetes
+  ├── run_pipeline.py        ← punto de entrada único (8 pasos)
+  ├── retrain.py             ← entrenamiento del modelo
+  ├── generate_clients_db.py ← genera clients.csv
+  ├── download_fase2.py      ← descarga PDFs externos
+  ├── build_kb_phase1.py     ← RAG fase 1 (dataset UCI)
+  ├── build_kb_phase2.py     ← RAG fase 2 (PDFs Altman/Basel/NBP)
+  ├── build_kb_phase3.py     ← RAG fase 3 (SEC EDGAR)
+  ├── organize_rag_kb.py     ← organiza carpetas + READMEs
+  ├── index_kb.py            ← indexa en ChromaDB (incremental)
+  ├── app.py                 ← dashboard Streamlit v4
+  ├── clients.csv            ← generado por generate_clients_db.py
+  ├── mlflow_credit.db       ← generado por retrain.py
+  ├── _model_meta.json       ← metadata del modelo activo
+  └── rag_kb/
+      ├── README.md
+      ├── fase1/             ← 69 docs (benchmarks UCI)
+      │   └── README.md
+      ├── fase2/
+      │   ├── README.md
+      │   ├── pdfs/          ← 28 PDFs (Altman x2, BIS x2, NBP x24)
+      │   │   └── README.md
+      │   ├── excel/         ← 6 Excel FSR del NBP
+      │   │   └── README.md
+      │   └── docs/          ← 37 docs procesados
+      │       └── README.md
+      ├── fase3/             ← 12 docs (9 casos EDGAR + análisis)
+      │   └── README.md
+      └── chroma_db/         ← vector database (814 chunks)
+
+================================================================================
+SECCION 2 — PRERREQUISITOS Y CONFIGURACION DEL ENTORNO
+================================================================================
+
+SISTEMA OPERATIVO
+-----------------
+  Windows 10/11, Linux o macOS.
+  En Windows: activar Modo Desarrollador para symlinks de HuggingFace:
+    Configuracion → Sistema → Para desarrolladores → Modo desarrollador: ON
+
+PYTHON
+------
+  Python 3.13+ (recomendado con Anaconda).
+  Crear entorno:
+    conda create -n credit_scoring python=3.13
+    conda activate credit_scoring
+
+INSTALACION DE DEPENDENCIAS
+-----------------------------
+  pip install -r requirements.txt
+
+  Paquetes principales con versiones exactas:
+    xgboost==3.2.0          mlflow==3.11.1        shap==0.51.0
+    streamlit==1.51.0       plotly==6.3.0         pandas==2.3.3
+    numpy==2.3.5            scikit-learn==1.7.2   imbalanced-learn==0.14.0
+    chromadb==1.5.9         sentence-transformers==5.5.1
+    pdfplumber==0.11.9      ollama==0.6.1         requests==2.32.5
+    ucimlrepo==0.0.7        matplotlib==3.10.6    seaborn==0.13.2
+
+OLLAMA (LLM local)
+------------------
+  1. Instalar: https://ollama.com/download
+  2. Descargar modelo: ollama pull gemma4:e2b    (~2 GB)
+  3. Mantener corriendo: ollama serve            (terminal dedicada)
+
+  Alternativas si gemma4:e2b no está disponible:
+    ollama pull gemma2:2b     (más ligero)
+    ollama pull llama3.2:3b
+    ollama pull qwen2.5:3b
+  Luego cambiar OLLAMA_MODEL en config.py.
+
+================================================================================
+SECCION 3 — CONFIG.PY — PARAMETRIZACION CENTRAL
+================================================================================
+
+  config.py es el UNICO archivo que necesitas modificar para personalizar.
+  Todos los scripts importan sus parámetros desde aquí.
+
+PARAMETROS CLAVE
+----------------
+
+  # Rutas (se calculan automáticamente, no cambiar)
+  BASE_DIR    = Path(__file__).parent
+  CLIENTS_CSV = BASE_DIR / "clients.csv"
+  MLFLOW_DB   = BASE_DIR / "mlflow_credit.db"
+  RAG_DIR     = BASE_DIR / "rag_kb"
+
+  # MLflow
+  MODEL_ALIAS = "production_v3_clean"   # ← cambiar si registras nueva versión
+  MODEL_URI   = f"models:/credit-scoring-polish@{MODEL_ALIAS}"
+
+  # Dataset
+  UCI_DATASET_ID = 365     # no cambiar
+  TEST_SIZE      = 0.20    # 80/20
+  RANDOM_STATE   = 42      # NO cambiar (afecta IDs del CSV)
+
+  # Feature selection (12 variables excluidas)
+  FEATURES_TO_DROP = ["year","A55","A46","A14","A8","A20",
+                       "A38","A19","A43","A53","A51","A31"]
+  # Si modificas esta lista: reentrenar + regenerar clients.csv
+
+  # Modelo XGBoost
+  MODEL_PARAMS = {
+      "n_estimators": 500, "max_depth": 6, "learning_rate": 0.03,
+      "subsample": 0.8, "colsample_bytree": 0.75, "min_child_weight": 3,
+      "gamma": 0.05, "reg_alpha": 0.1, "reg_lambda": 1.5,
+      "scale_pos_weight": 1, "eval_metric": "auc",
+      "random_state": 42, "n_jobs": -1,
+  }
+  SMOTE_RATIO = 0.5        # ← bajar a 0.3 para menos sintéticos
+
+  # LLM
+  OLLAMA_MODEL = "gemma4:e2b"    # ← cambiar si usas otro modelo
+
+  # RAG
+  RAG_THRESHOLD    = 0.65   # distancia coseno máxima (0.55=estricto, 0.75=amplio)
+  RAG_N_RESULTS    = 4      # chunks recuperados por consulta
+  RAG_CHUNK_SIZE   = 800    # caracteres por chunk
+  RAG_EMBED_MODEL  = "all-MiniLM-L6-v2"
+
+  # Umbrales de riesgo (solo afectan la UI, no requieren reentrenar)
+  RISK_THRESHOLDS = {
+      "BAJO":     (0.00, 0.20),
+      "MEDIO":    (0.20, 0.50),
+      "ALTO":     (0.50, 0.75),
+      "MUY ALTO": (0.75, 1.00),
+  }
+
+================================================================================
+SECCION 4 — EJECUCION COMPLETA DESDE CERO
+================================================================================
+
+OPCION A — UN SOLO COMANDO (recomendado)
+-----------------------------------------
+  # Ejecuta los 8 pasos en orden
+  python run_pipeline.py
+
+  # Ver los pasos disponibles
+  python run_pipeline.py --list
+
+  # Ejecutar desde un paso específico
+  python run_pipeline.py --from 3
+
+  # Solo lanzar la app
+  python run_pipeline.py --app
+
+OPCION B — PASO A PASO (para entender cada etapa)
+---------------------------------------------------
+
+  PASO 1 — Reentrenar el modelo (~30 min)
+    python retrain.py
+    # Verifica config sin entrenar:
+    python retrain.py --dry-run
+    # Salida: mlflow_credit.db, _model_meta.json
+    # Métricas esperadas: ROC-AUC ~0.929, Avg Precision ~0.609
+
+  PASO 2 — Generar base de clientes (~3 min)
+    python generate_clients_db.py
+    # Salida: clients.csv (8681 filas x 55 cols)
+
+  PASO 3 — RAG Fase 1 — Dataset UCI (~3 min)
+    python build_kb_phase1.py
+    # Salida: rag_kb/fase1/ (69 documentos)
+
+  PASO 4 — RAG Fase 2 — Descargar PDFs (~2 min)
+    python download_fase2.py
+    # Descarga: Altman 1968, Altman distress, BIS Basel III, BIS d347
+    # Los PDFs del NBP se descargan manualmente desde:
+    # https://www.nbp.pl/en/systemfinansowy/stabilnosc.html
+    # Guardar en: rag_kb/fase2/pdfs/ con nombre nbp_stability_YYYY.pdf
+
+  PASO 5 — RAG Fase 2 — Procesar PDFs (~1 min)
+    python build_kb_phase2.py
+    # Salida: rag_kb/fase2/docs/ (7 documentos)
+
+  PASO 6 — RAG Fase 3 — SEC EDGAR (~5 min)
+    python build_kb_phase3.py
+    # Descarga datos de EDGAR API (sin autenticación)
+    # Salida: rag_kb/fase3/ (11 documentos)
+
+  PASO 7 — Organizar archivos y crear READMEs (~10 min)
+    python organize_rag_kb.py
+    # Mueve PDFs NBP de fase3/ a fase2/pdfs/
+    # Procesa los 24 PDFs NBP
+    # Extrae tablas de los 6 Excel FSR
+    # Crea README.md en todas las carpetas
+
+  PASO 8 — Indexar en ChromaDB (~2 min)
+    python index_kb.py
+    # Primera vez: descarga all-MiniLM-L6-v2 (~90MB)
+    # Salida: rag_kb/chroma_db/ (814 chunks)
+    # Para re-indexar desde cero: python index_kb.py --full
+
+  LANZAR LA APP
+    # Terminal 1 (mantener abierta)
+    ollama serve
+
+    # Terminal 2
+    streamlit run app.py
+
+    # Abrir en navegador:
+    http://localhost:8501
+
+================================================================================
+SECCION 5 — MODELO XGBOOST V3-TUNED (retrain.py)
+================================================================================
+
+JUSTIFICACION DE VARIABLES EXCLUIDAS
+--------------------------------------
+  Las 12 variables se excluyen por 3 razones:
+
+  1. METADATO TEMPORAL — 'year':
+     La tasa de quiebra sube de 3.86% (year=1) a 6.94% (year=5).
+     El modelo aprendería el horizonte de pronóstico en lugar de los
+     fundamentales financieros. Confirmado: fue el TOP SHAP driver con
+     impacto -1.06, eclipsando todos los ratios reales.
+
+  2. VALOR ABSOLUTO — 'A55':
+     Único valor en moneda (no normalizado por tamaño). Introduce sesgo
+     de escala: empresa grande tiene A55 alto aunque esté en crisis.
+     Ya existe A3 (capital de trabajo / activos) como ratio equivalente.
+
+  3. DUPLICADOS Y CUASI-DUPLICADOS (10 variables):
+     Correlaciones de 1.00 o > 0.998 con otras variables del modelo.
+     Los duplicados no añaden información pero dividen artificialmente
+     la importancia SHAP, dificultando la interpretación.
+
+PIPELINE SIN DATA LEAKAGE (orden crítico)
+------------------------------------------
+  INCORRECTO (v1/v2):          CORRECTO (v3):
+  ─────────────────────        ──────────────────────
+  fit_transform(X_todo)   →   train_test_split()
+  clip(X_todo)            →   imputer.fit(X_train)
+  train_test_split()      →   imputer.transform(X_train + X_test)
+  SMOTE(X_train)          →   clip con percentiles de X_train
+                          →   SMOTE(X_train solo)
+
+METRICAS COMPARATIVAS
+----------------------
+  Metrica          v2 (con year)  v3-base  v3-tuned
+  ──────────────────────────────────────────────────
+  ROC-AUC          0.9491         0.9169   0.9294
+  Avg Precision    0.6824         0.5569   0.6090
+  Recall quiebra   0.55           0.61     0.52
+  Precision quiebra 0.71          0.34     0.52
+  F1 quiebra       0.62           0.44     0.52
+
+  La caída en AUC v2→v3 es ESPERADA y señal de honestidad:
+  'year' aportaba señal artificial (~3.5 puntos de AUC).
+  v3-tuned usa solo ratios financieros reales → modelo más confiable.
+
+PARAMETROS DEL MODELO (todos en config.py)
+-------------------------------------------
+  n_estimators=500    max_depth=6         learning_rate=0.03
+  subsample=0.8       colsample_bytree=0.75  min_child_weight=3
+  gamma=0.05          reg_alpha=0.1       reg_lambda=1.5
+  scale_pos_weight=1  SMOTE_RATIO=0.5
+
+================================================================================
+SECCION 6 — BASE DE CLIENTES (generate_clients_db.py)
+================================================================================
+
+PROPOSITO
+---------
+  Genera clients.csv con el mismo preprocesamiento del modelo entrenado.
+  El test set (8681 empresas) se exporta con IDs CLI-XXXXX.
+  La app Streamlit usa este CSV como "base de datos de clientes".
+
+CRITICO — CONSISTENCIA DE IDS
+--------------------------------
+  RANDOM_STATE=42 y TEST_SIZE=0.20 deben coincidir exactamente con retrain.py.
+  Si cambias algo en retrain.py, debes re-ejecutar generate_clients_db.py.
+  Los IDs CLI-XXXXX se asignan por posición después del split, no por empresa.
+
+RESULTADO
+---------
+  clients.csv: 8681 filas x 55 columnas
+  Columnas: id, A1, A2, ..., A64 (53 features), class
+  Rango IDs: CLI-00001 a CLI-08681
+  Quiebras reales: 418 (4.82% del total)
+
+================================================================================
+SECCION 7 — APP STREAMLIT v4 (app.py)
+================================================================================
+
+IMPORTACION DESDE CONFIG.PY
+-----------------------------
+  from config import (
+      MLFLOW_TRACKING_URI, MODEL_URI, CLIENTS_CSV, OLLAMA_MODEL,
+      MAX_CLIENTS, RAG_CHROMA_DIR, RAG_EMBED_MODEL, RAG_COLLECTION,
+      RAG_THRESHOLD, RAG_N_RESULTS, RISK_THRESHOLDS,
+  )
+
+NLU MULTICAPA
+--------------
+  Acepta todas estas formas:
+    "CLI-00418"                           → analiza CLI-00418
+    "418"                                 → analiza CLI-00418
+    "Dame el score del cliente 19"        → analiza CLI-00019
+    "Analiza al cliente 29"               → analiza CLI-00029
+    "Ahora muéstrame el 100"              → analiza CLI-00100
+    "¿Por qué tiene ese riesgo?"          → pregunta de seguimiento
+
+CONTEXT GUARD (2 CAPAS)
+------------------------
+  Capa 1 — Regex rápida (sin llamar a Ollama):
+    Detecta: clima, deportes, fútbol, comida, política, entretenimiento...
+    Retorna OFF_TOPIC_REPLY sin consumir tokens de Ollama.
+
+  Capa 2 — System prompt de Gemma:
+    Lista explícita de 9 temas VALIDOS:
+      * Ratios financieros y su interpretación
+      * Riesgo crediticio, quiebra, insolvencia
+      * Fortalezas y debilidades del cliente
+      * Casos similares de empresas
+      * Recomendaciones para mejorar el perfil
+      * Regulación financiera (Basel, Altman, NBP)
+      * Benchmarks y comparativas de mercado
+      * Condiciones para aprobar/rechazar crédito
+      * Salud financiera de la empresa analizada
+    Solo rechaza temas completamente ajenos al crédito.
+
+FORTALEZAS Y DEBILIDADES (basadas en SHAP)
+-------------------------------------------
+  get_fd_analysis(shap_vals, feats_df, top_n=4):
+    FORTALEZAS: features con shap < 0 (reducen el riesgo)
+    DEBILIDADES: features con shap > 0 (aumentan el riesgo)
+
+  render_fd_panel():
+    Columna verde: fortalezas (valor, descripción)
+    Columna roja:  debilidades (valor, descripción)
+
+RECOMENDACIONES FINANCIERAS
+-----------------------------
+  Solo para nivel MEDIO, ALTO o MUY ALTO.
+  Se mapean desde las debilidades SHAP:
+    A2 → "Reducir el ratio de endeudamiento — refinanciar deuda CP a LP..."
+    A4 → "Mejorar la liquidez corriente — acelerar ciclo de cobro..."
+    A7 → "Mejorar rentabilidad operativa — revisar estructura de costos..."
+    ... (dict completo con los 53 ratios en app.py)
+
+HISTORIAL COMPLETO CON RE-RENDER
+----------------------------------
+  Cada mensaje de análisis almacena en session_state:
+    feats_dict, drivers, fortalezas, debilidades, recs, dictamen, rag_sources
+  render_analysis_card(msg, idx) re-construye el análisis completo
+  (gauge + SHAP + F/D + recomendaciones + fuentes RAG)
+  sin llamar al modelo de nuevo.
+
+PATRON pending_action
+----------------------
+  Botones del sidebar y quick questions usan pending_action + st.rerun()
+  para evitar doble renderizado.
+  1. Botón detecta clic → append user_msg → set pending_action → st.rerun()
+  2. Main detecta pending → render_history() + ejecutar acción → return
+
+================================================================================
+SECCION 8 — SISTEMA RAG LOCAL (3 FASES)
+================================================================================
+
+ARQUITECTURA
+------------
+  Documentos (120 archivos MD) → all-MiniLM-L6-v2 → ChromaDB (814 chunks)
+  retrieve_context(query, n=4) → inject_rag(prompt, chunks) → Gemma4
+
+CUANDO SE ACTIVA EL RAG
+------------------------
+  Análisis inicial: RAG basado en los top-4 drivers SHAP del cliente
+  Preguntas de seguimiento: RAG basado en la pregunta específica del asesor
+
+COMO MEJORAR LA CALIDAD DEL RAG
+---------------------------------
+  - Bajar RAG_THRESHOLD en config.py para ser más estricto (menos ruido)
+  - Subir RAG_N_RESULTS para incluir más contexto
+  - Agregar más documentos y re-ejecutar: python index_kb.py
+
+FASE 1 — DATASET UCI (build_kb_phase1.py)
+------------------------------------------
+  Fuente: 43.405 casos reales polacos (2000-2013)
+  Script: python build_kb_phase1.py
+  Salida: rag_kb/fase1/ (69 documentos)
+  Tiempo: ~3 minutos
+
+  Tipos de documentos:
+    benchmark_A*.md (53) — distribución real de cada ratio (P10-P95),
+                           tasa de quiebra por zona, diferencias medianas
+    perfil_riesgo_*.md (4) — firma financiera de BAJO/MEDIO/ALTO/MUY ALTO
+    patrones_quiebra_*.md (3) — combinaciones más frecuentes en quiebras
+    horizonte_año*.md (5) — diferencias ratios año 1 vs año 5
+    resumen/guia/benchmarks (3) — insights globales
+
+FASE 2 — FUENTES EXTERNAS (download_fase2.py + build_kb_phase2.py + organize_rag_kb.py)
+------------------------------------------------------------------------------------------
+  PDFs descargados automáticamente:
+    altman_1968_original.pdf     — https://www.calctopia.com/papers/Altman1968.pdf
+    altman_corporate_distress.pdf — https://nacm.org/pdfs/gscfm/Ed_Altman-Session_1_2.pdf
+    bis_basel3_framework.pdf     — https://www.bis.org/publ/bcbs189.pdf
+    bis_credit_risk_d347.pdf     — https://www.bis.org/bcbs/publ/d347.pdf
+
+  PDFs NBP (descarga manual):
+    URL: https://www.nbp.pl/en/systemfinansowy/stabilnosc.html
+    Guardar en: rag_kb/fase2/pdfs/
+    Tipos disponibles:
+      fsr202106.pdf ... fsr202212.pdf (FSR 2021-2022)
+      Raport-o-stabilnosci-*-EN.pdf (FSR 2023-2025)
+      smnbp2014q*.pdf (HISTORICO — período del dataset 2000-2013)
+      ASRK_*.pdf (evaluación de riesgos trimestral)
+      Financial-System-in-Poland-2023.pdf
+    Ejecutar después: python organize_rag_kb.py
+
+  Excel NBP (acompañan los FSR):
+    Guardar en: rag_kb/fase2/excel/
+    Nombre típico: rsf062021.xlsx, rsf122022.xlsx, etc.
+
+  Documentos generados:
+    altman_1968_zscore_fundamentos.md — Z-Score, 5 ratios, zonas
+    altman_adaptaciones_mercados.md   — Z' para no cotizadas, Z'' emergentes
+    altman_distress_corporativo.md    — etapas distress, señales de alerta
+    bis_basel3_riesgo_credito.md      — PD/LGD, ponderaciones, alertas
+    bis_credit_risk_estandar.md       — umbrales Basel para PyMEs europeas
+    sector_corporativo_polaco_contexto.md — contexto histórico 2000-2013
+    guia_evaluacion_crediticia_polaco.md — tabla umbrales + scoring manual
+    nbp_*.md (24 docs) — FSR, SM-NBP, ASRK procesados
+    nbp_data_*.md (6 docs) — tablas extraídas de los Excel FSR
+
+FASE 3 — SEC EDGAR (build_kb_phase3.py)
+----------------------------------------
+  API: https://data.sec.gov/api/xbrl/companyfacts/CIK{cik}.json
+  Sin autenticación — User-Agent requerido (email incluido en el script)
+  Rate limit: 10 req/s (script usa 0.4s de pausa entre llamadas)
+
+  Empresas quebradas procesadas:
+    RadioShack (2015)      CIK 0000096289  A2=0.87, A7=-0.22
+    Chesapeake Energy (2020) CIK 0000895126  A2=1.81, A4=0.36
+    Pier 1 Imports (2020)  CIK 0000278130  A4=1.76, A7=-0.29
+    Hertz Global (2020)    CIK 0001657853  A2=0.99
+    J.C. Penney (2020)     CIK 0001166126  A2=0.90, A4=1.41
+    Revlon (2022)          CIK 0000887921  A4=0.96, A7=+0.03
+    Sears Holdings (2018)  CIK 0001310067  A2=1.51, A7=-0.06
+    Washington Mutual (2008) CIK 0000933136
+    General Motors (2009)  CIK 0000040730
+
+  Ratios calculados desde us-gaap XBRL:
+    A1=NetIncomeLoss/Assets    A2=Liabilities/Assets
+    A3=(CurrentAssets-CurrentLiab)/Assets  A4=CurrentAssets/CurrentLiab
+    A7=OperatingIncomeLoss/Assets          A10=StockholdersEquity/Assets
+    A17=Assets/Liabilities                 A23=NetIncomeLoss/Revenues
+    A27=OperatingIncomeLoss/InterestExpense A29=log10(Assets)
+    A48=(OperatingIncome+D&A)/Assets       A59=LongTermDebt/Equity
+
+INDEXADO (index_kb.py)
+-----------------------
+  python index_kb.py         # incremental — solo lo nuevo/modificado
+  python index_kb.py --full  # re-indexar todo desde cero
+
+  Estado final: 814 chunks de 120 documentos
+    Fase 1: fase1/ → metadato fase="fase1"
+    Fase 2: fase2/**/ → metadato fase="fase2" (fix en get_fase())
+    Fase 3: fase3/ → metadato fase="fase3"
+
+  El campo 'fase' en los metadatos siempre refleja la fase raíz,
+  sin importar la subcarpeta (fase2/docs/, fase2/pdfs/, etc.).
+
+================================================================================
+SECCION 9 — COMANDOS DE ARRANQUE DEL SISTEMA
+================================================================================
+
+  # PRIMERA VEZ — desde cero
+  pip install -r requirements.txt
+  ollama pull gemma4:e2b
+  python run_pipeline.py         # ~55 min total
+
+  # SOLO REENTRENAR (cuando cambias MODEL_PARAMS en config.py)
+  python retrain.py
+  python generate_clients_db.py
+
+  # SOLO RECONSTRUIR RAG (cuando agregas nuevos PDFs)
+  python run_pipeline.py --step 3-8
+
+  # SOLO INDEXAR NUEVOS DOCUMENTOS (incremental)
+  python index_kb.py
+
+  # LANZAR LA APP
+  ollama serve                    # Terminal 1 (dejar abierta)
+  streamlit run app.py            # Terminal 2
+  # Abrir: http://localhost:8501
+
+  # MLFLOW UI (opcional)
+  mlflow ui --port 5001 --backend-store-uri sqlite:///mlflow_credit.db
+  # Abrir: http://localhost:5001
+
+================================================================================
+SECCION 10 — CHECKLIST DE VERIFICACION
+================================================================================
+
+  CONFIGURACION
+  [ ] config.py existe y MODEL_ALIAS coincide con el modelo en mlflow_credit.db
+  [ ] requirements.txt instalado sin errores
+  [ ] ollama serve corriendo y gemma4:e2b descargado
+
+  MODELO
+  [ ] python retrain.py --dry-run  muestra config sin errores
+  [ ] python retrain.py            completa sin errores
+  [ ] mlflow_credit.db tiene run "xgboost_v3_tuned" con ROC-AUC ~0.929
+  [ ] Modelo registrado como "credit-scoring-polish@production_v3_clean"
+  [ ] _model_meta.json existe con lista de 53 features
+
+  DATOS
+  [ ] clients.csv tiene 8681 filas x 55 columnas
+  [ ] Primera fila: CLI-00001 | Última: CLI-08681
+  [ ] 418 filas con class=1 (quiebras reales)
+
+  RAG
+  [ ] rag_kb/fase1/ tiene 69 archivos .md
+  [ ] rag_kb/fase2/pdfs/ tiene al menos 4 PDFs (Altman + BIS)
+  [ ] rag_kb/fase2/docs/ tiene al menos 7 archivos .md
+  [ ] rag_kb/fase3/ tiene 12 archivos .md
+  [ ] python index_kb.py muestra "Total chunks en ChromaDB: 814"
+  [ ] Test fase1: query sobre "endeudamiento alto" retorna benchmark_A2.md
+  [ ] Test fase2: query sobre "NBP Poland" retorna documento NBP con fase="fase2"
+  [ ] Test fase3: query sobre "RadioShack Chesapeake" retorna caso EDGAR
+
+  APP
+  [ ] streamlit run app.py arranca sin errores de sintaxis
+  [ ] Sidebar muestra: ROC-AUC 0.929, Avg Prec. 0.609
+  [ ] Sidebar muestra: "✅ RAG local (814 chunks · 3 fases)"
+  [ ] "CLI-00418" muestra gauge + SHAP + F/D + dictamen con fuentes RAG
+  [ ] Dictamen incluye números reales (% del dataset, nombres de empresas)
+  [ ] Expander "📚 Fuentes consultadas" muestra documentos recuperados
+  [ ] "Dame el score del cliente 19" funciona (NLU natural)
+  [ ] "¿Hay casos similares a esta empresa?" responde (no es rechazado)
+  [ ] "¿Cómo está el clima?" → mensaje de fuera de contexto
+  [ ] Clic en historial del sidebar re-analiza ese cliente
+  [ ] Botones de preguntas rápidas cambian según nivel de riesgo
+
+================================================================================
+SECCION 11 — ERRORES FRECUENTES Y SOLUCIONES
+================================================================================
+
+  ERROR: "Registered Model not found"
+  CAUSA: MLFLOW_TRACKING_URI apunta a una BD diferente o el alias no existe
+  FIX:   Verificar config.py MODEL_ALIAS coincide con el registrado en MLflow
+         O re-ejecutar: python retrain.py
+
+  ERROR: "Port 8501 is already in use"
+  CAUSA: Streamlit anterior sigue corriendo
+  FIX:   PowerShell: netstat -ano | Select-String ":8501" → Stop-Process -Id <PID>
+
+  ERROR: SyntaxError en f-strings con comillas anidadas
+  CAUSA: No se puede usar \" dentro de expresiones {} en f-strings Python
+  FIX:   Extraer el valor antes: bg = RISK_CFG[nivel]["bg"] → f"...{bg}..."
+
+  ERROR: "PermissionError: clients.csv locked"
+  CAUSA: OneDrive sincronizando o Streamlit abriendo el archivo
+  FIX:   Cerrar Streamlit, esperar que OneDrive termine, reintentar
+
+  ERROR: UnicodeEncodeError en prints con caracteres especiales
+  CAUSA: Terminal Windows usa cp1252, no puede codificar →, ├, etc.
+  FIX:   Usar sys.stdout.buffer.write(texto.encode('utf-8'))
+         O reemplazar caracteres especiales por ASCII
+
+  ERROR: "use_label_encoder parameter is not used"
+  CAUSA: Parámetro eliminado en XGBoost 3.x
+  FIX:   Eliminar del dict de params (ya corregido en retrain.py)
+
+  ERROR: RAG no retorna documentos relevantes
+  CAUSA: RAG_THRESHOLD demasiado estricto o documentos no indexados
+  FIX:   Subir RAG_THRESHOLD en config.py (ej: 0.70) o ejecutar index_kb.py --full
+
+  ERROR: "¿Hay casos similares?" es rechazado como off-topic
+  CAUSA: System prompt de Gemma (Capa 2) demasiado restrictivo
+  FIX:   Ya corregido en v4 — la lista de temas válidos es explícita
+
+================================================================================
+FIN DE LA GUIA — VERSION 5.0
+================================================================================

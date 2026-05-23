@@ -1,0 +1,49 @@
+# ── Python ────────────────────────────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+*.pyo
+.ipynb_checkpoints/
+
+# ── Entornos virtuales ────────────────────────────────────────────────────────
+venv/
+.venv/
+env/
+.env
+
+# ── Datos generados (regenerables con los scripts) ────────────────────────────
+# Generado por generate_clients_db.py — 8.681 filas, demasiado pesado para git
+clients.csv
+clients_v3_temp.csv
+
+# Artefactos de preprocesamiento — generados por retrain.py
+_clip_bounds.json
+_feature_list.json
+_imputer.pkl
+_model_meta.json
+
+# ── MLflow ────────────────────────────────────────────────────────────────────
+# Contiene los modelos entrenados (.ubj), puede pesar cientos de MB
+mlruns/
+mlflow_credit.db
+
+# ── RAG / ChromaDB ────────────────────────────────────────────────────────────
+# La base vectorial se regenera con index_kb.py
+rag_kb/chroma_db/
+
+# Los documentos Markdown de Fase 1 se regeneran con build_kb_phase1.py
+rag_kb/fase1/
+
+# Los PDFs descargados son pesados; cada quien los descarga con download_fase2.py
+rag_kb/fase2/pdfs/
+
+# Los docs de Fase 2 y 3 se regeneran con sus respectivos scripts
+rag_kb/fase2/docs/
+rag_kb/fase3/
+
+# ── Imágenes / plots (regenerables) ───────────────────────────────────────────
+*.png
+
+# ── Archivos de sistema ───────────────────────────────────────────────────────
+.DS_Store
+Thumbs.db
+desktop.ini
